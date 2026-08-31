@@ -13,8 +13,6 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
     /**
      * Obtém o nome da ação.
      *
-     * @since 1.0.0
-     * @access public
      * @return string
      */
     public function get_name() {
@@ -24,8 +22,6 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
     /**
      * Obtém o rótulo da ação.
      *
-     * @since 1.0.0
-     * @access public
      * @return string
      */
     public function get_label() {
@@ -35,8 +31,6 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
     /**
      * Registra os controles da ação.
      *
-     * @since 1.0.0
-     * @access public
      * @param \Elementor\Widget_Base $widget
      */
     public function register_settings_section( $widget ) {
@@ -64,12 +58,9 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
         $widget->end_controls_section();
     }
 
-
     /**
      * Executa a ação.
      *
-     * @since 1.0.0
-     * @access public
      * @param \ElementorPro\Modules\Forms\Classes\Form_Record  $record
      * @param \ElementorPro\Modules\Forms\Classes\Ajax_Handler $ajax_handler
      */
@@ -91,12 +82,26 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
             $fields[ $id ] = $field['value'];
         }
 
-        // Adiciona os campos extras
-        $fields['current_uri'] = wp_get_referer();
-        if ( ! session_id() ) {
-            session_start();
+        // Página onde o formulário foi preenchido (a requisição é AJAX,
+        // então o referer HTTP aponta para a própria página do form).
+        $page_uri = wp_get_referer();
+
+        // Origem rastreada pelo pipelead-tracking.js (cookie first-party).
+        // Preferimos o last non-direct touch — sobrevive à navegação interna,
+        // que era onde o gclid/utm se perdia. Sem cookie, caímos no
+        // comportamento antigo (página do submit).
+        $tracking = $this->get_tracking_cookie();
+        $best     = $tracking['lt'] ?? $tracking['ft'] ?? null;
+
+        $fields['current_uri']  = isset( $best['u'] ) ? $best['u'] : $page_uri;
+        $fields['referrer_uri'] = isset( $best['r'] ) ? $best['r'] : '';
+        $fields['page_uri']     = $page_uri;
+
+        if ( isset( $tracking['ft'] ) ) {
+            $fields['first_touch_url']      = $tracking['ft']['u'];
+            $fields['first_touch_referrer'] = $tracking['ft']['r'];
+            $fields['first_touch_at']       = $tracking['ft']['t'];
         }
-        $fields['referrer_uri'] = isset($_SESSION['referrer_uri']) ? esc_url_raw($_SESSION['referrer_uri']) : '';
 
         // Envia a solicitação para o webhook.
         wp_remote_post(
@@ -113,10 +118,51 @@ class Pipelead_Webhook_Action extends \ElementorPro\Modules\Forms\Classes\Action
     }
 
     /**
+     * Lê e valida o cookie de rastreamento gravado pelo pipelead-tracking.js.
+     *
+     * Formato: {"ft": {"u": url, "r": referrer, "t": epoch}, "lt": {...}}
+     * ft = first-touch (nunca sobrescrito), lt = last non-direct touch.
+     *
+     * @return array{ft?: array{u: string, r: string, t: int}, lt?: array{u: string, r: string, t: int}}|null
+     */
+    private function get_tracking_cookie() {
+
+        if ( empty( $_COOKIE['pipelead_trk'] ) ) {
+            return null;
+        }
+
+        $decoded = json_decode( rawurldecode( wp_unslash( $_COOKIE['pipelead_trk'] ) ), true );
+
+        if ( ! is_array( $decoded ) ) {
+            return null;
+        }
+
+        $clean = [];
+
+        foreach ( [ 'ft', 'lt' ] as $key ) {
+            if ( ! isset( $decoded[ $key ] ) || ! is_array( $decoded[ $key ] ) ) {
+                continue;
+            }
+
+            $url = isset( $decoded[ $key ]['u'] ) ? esc_url_raw( substr( (string) $decoded[ $key ]['u'], 0, 2000 ) ) : '';
+
+            if ( '' === $url ) {
+                continue;
+            }
+
+            $clean[ $key ] = [
+                'u' => $url,
+                'r' => isset( $decoded[ $key ]['r'] ) ? esc_url_raw( substr( (string) $decoded[ $key ]['r'], 0, 2000 ) ) : '',
+                't' => isset( $decoded[ $key ]['t'] ) ? (int) $decoded[ $key ]['t'] : 0,
+            ];
+        }
+
+        return $clean ? $clean : null;
+    }
+
+    /**
      * Limpa as configurações do formulário ao exportar.
      *
-     * @since 1.0.0
-     * @access public
      * @param array $element
      * @return array
      */
