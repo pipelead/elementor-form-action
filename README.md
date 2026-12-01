@@ -2,7 +2,7 @@
 
 ## Descrição
 
-O **Pipelead Form Action** é um plugin para o Elementor Pro que adiciona uma nova ação de submissão aos formulários, enviando os dados para um webhook do Pipelead — com **rastreamento de origem do lead** (first-touch) via cookie first-party.
+O **Pipelead Form Action** é um plugin para o Elementor Pro que adiciona uma nova ação de submissão aos formulários, enviando os dados para um webhook do [Pipelead](https://pipelead.ai) — com **rastreamento de origem do lead** (first-touch) via cookie first-party.
 
 ## Instalação
 
